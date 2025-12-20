@@ -10,6 +10,9 @@ The status of the project is still experimental.
 The current approach is working on a high level, but the exact implementation of the BPU is not known and may vary from processor to processor.
 What's missing currently is a benchmark to evaluate it's effectiveness on different CPUs.
 
+You run run an experiment in the experiment subfolder.
+See `experiment/README.md` for more information.
+
 # BPU Concepts
 
 The exact components of the BPU can vary from processor to processor and are not public information.

@@ -1,12 +1,14 @@
 // Imports `trash_bpu`
 mod generated_code;
 use generated_code::*;
+use rand::rngs::SmallRng;
+use rand::{RngCore, SeedableRng};
 
 /// Trashes the branch predictor with 256 iterations
 /// See [trash_bpu_with_iterations] for more information
 #[inline(never)]
 pub fn trash_bpu() {
-    trash_bpu_with_iterations(256);
+    trash_bpu_with_iterations(32);
 }
 
 /// Trashes the the branch predictor
@@ -23,8 +25,10 @@ pub fn trash_bpu() {
 /// Currently there are only global patterns applied.
 #[inline(never)]
 pub fn trash_bpu_with_iterations(num_iterations: u32) {
+    let mut rng = SmallRng::from_entropy();
+    let mut random_u32 = || rng.next_u32();
     for _ in 0..num_iterations {
-        eval_branches(&mut || rand::random::<u32>());
+        eval_branches(&mut random_u32);
     }
     let mut alternate = || {
         static mut COUNTER: u32 = 0;

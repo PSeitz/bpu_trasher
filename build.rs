@@ -6,9 +6,9 @@ use std::time::SystemTime;
 
 fn main() {
     // Number of branches
-    let n = 8096;
+    let n = 2048;
     // Group branches in blocks to avoid hitting rust compiler limits
-    let group_size = 1024;
+    let group_size = 256;
 
     let generated_file = "src/generated_code.rs"; // Generated code in the source directory
     let build_script = "build.rs"; // Use the build.rs itself as the trigger
