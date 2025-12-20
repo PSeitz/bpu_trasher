@@ -7,4 +7,6 @@ open results_sizes_bpu_trasher.svg
 open results_sizes.svg
 ```
 
+Based on https://lemire.me/blog/2019/10/16/benchmarking-is-hard-processors-learn-to-predict-branches/
+
 
