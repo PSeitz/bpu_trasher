@@ -91,7 +91,7 @@ fn write_svg(
     let width = 1000.0;
     let height = 700.0;
     let margin_left = 80.0;
-    let margin_right = 40.0;
+    let margin_right = 160.0;
     let margin_top = 60.0;
     let margin_bottom = 80.0;
     let plot_width = width - margin_left - margin_right;
@@ -211,9 +211,13 @@ fn write_svg(
         "#1f78b4", "#b2df8a", "#fb9a99",
     ];
 
-    // Lines + legend.
-    let legend_x = margin_left + plot_width - 180.0;
-    let mut legend_y = margin_top + 10.0;
+    // Lines + right-side labels.
+    let label_gap = 14.0;
+    let label_min_y = margin_top + 4.0;
+    let label_max_y = margin_top + plot_height - 4.0;
+    let label_line_x = margin_left + plot_width + 6.0;
+    let label_text_x = label_line_x + 6.0;
+    let mut labels: Vec<(usize, u64, f64, f64, f64)> = Vec::new();
     for (idx, (size, series)) in sizes_data.iter().enumerate() {
         let color = colors[idx % colors.len()];
         let mut path = String::new();
@@ -231,24 +235,58 @@ fn write_svg(
             "<path d=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"1.5\"/>",
             path, color
         )?;
+        if let Some(&(last_iter, last_value)) = series.last() {
+            let x_end = map_x(last_iter);
+            let y_end = map_y(last_value);
+            labels.push((idx, *size, x_end, y_end, y_end));
+        }
+    }
 
+    labels.sort_by(|a, b| a.3.partial_cmp(&b.3).unwrap_or(std::cmp::Ordering::Equal));
+    if !labels.is_empty() {
+        for i in 1..labels.len() {
+            if labels[i].4 < labels[i - 1].4 + label_gap {
+                labels[i].4 = labels[i - 1].4 + label_gap;
+            }
+        }
+        if let Some(last) = labels.last_mut() {
+            if last.4 > label_max_y {
+                last.4 = label_max_y;
+                for i in (0..labels.len() - 1).rev() {
+                    if labels[i].4 > labels[i + 1].4 - label_gap {
+                        labels[i].4 = labels[i + 1].4 - label_gap;
+                    }
+                }
+            }
+        }
+        if let Some(first) = labels.first_mut() {
+            if first.4 < label_min_y {
+                first.4 = label_min_y;
+                for i in 1..labels.len() {
+                    if labels[i].4 < labels[i - 1].4 + label_gap {
+                        labels[i].4 = labels[i - 1].4 + label_gap;
+                    }
+                }
+            }
+        }
+    }
+
+    for (idx, size, x_end, y_end, y_label) in labels {
+        let color = colors[idx % colors.len()];
+        let _ = (x_end, y_end);
         writeln!(
             out,
-            "<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"{}\" stroke-width=\"2\"/>",
-            legend_x,
-            legend_y,
-            legend_x + 20.0,
-            legend_y,
-            color
+            "<circle cx=\"{}\" cy=\"{}\" r=\"2.5\" fill=\"{}\"/>",
+            label_line_x, y_label, color
         )?;
         writeln!(
             out,
-            "<text x=\"{}\" y=\"{}\" font-size=\"12\" fill=\"#333\">size {}</text>",
-            legend_x + 26.0,
-            legend_y + 4.0,
+            "<text x=\"{}\" y=\"{}\" font-size=\"12\" fill=\"{}\">size {}</text>",
+            label_text_x,
+            y_label + 4.0,
+            color,
             size
         )?;
-        legend_y += 16.0;
     }
 
     writeln!(out, "</svg>")?;
@@ -269,7 +307,9 @@ fn run_sizes_experiment(
     let mut counter = BranchMissCounter::new();
 
     for &size in sizes {
-        bpu_trasher::trash_bpu_with_iterations(1024);
+        if trash_bpu {
+            bpu_trasher::trash_bpu_with_iterations(1024);
+        }
         let mut buffer = vec![0u64; size as usize];
         let mut series: Vec<(u64, f64)> = Vec::with_capacity(max_iter as usize);
         for iter in 1..=max_iter {
@@ -309,7 +349,7 @@ fn main() -> std::io::Result<()> {
         sizes.sort_unstable();
         eprintln!("filtered sizes for >=45% random branches: {:?}", sizes);
     }
-    let max_iter = 2048;
+    let max_iter = 4096;
 
     run_sizes_experiment(
         &sizes,
