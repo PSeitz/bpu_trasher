@@ -77,7 +77,7 @@ fn branch_ratio(howmany: u64) -> f64 {
     let mut remaining = howmany;
     while remaining != 0 {
         let randomval = rng(remaining);
-        ones += (randomval & 1) as u64;
+        ones += randomval & 1;
         remaining -= 1;
     }
     ones as f64 / howmany as f64
@@ -249,23 +249,23 @@ fn write_svg(
                 labels[i].4 = labels[i - 1].4 + label_gap;
             }
         }
-        if let Some(last) = labels.last_mut() {
-            if last.4 > label_max_y {
-                last.4 = label_max_y;
-                for i in (0..labels.len() - 1).rev() {
-                    if labels[i].4 > labels[i + 1].4 - label_gap {
-                        labels[i].4 = labels[i + 1].4 - label_gap;
-                    }
+        if let Some(last) = labels.last_mut()
+            && last.4 > label_max_y
+        {
+            last.4 = label_max_y;
+            for i in (0..labels.len() - 1).rev() {
+                if labels[i].4 > labels[i + 1].4 - label_gap {
+                    labels[i].4 = labels[i + 1].4 - label_gap;
                 }
             }
         }
-        if let Some(first) = labels.first_mut() {
-            if first.4 < label_min_y {
-                first.4 = label_min_y;
-                for i in 1..labels.len() {
-                    if labels[i].4 < labels[i - 1].4 + label_gap {
-                        labels[i].4 = labels[i - 1].4 + label_gap;
-                    }
+        if let Some(first) = labels.first_mut()
+            && first.4 < label_min_y
+        {
+            first.4 = label_min_y;
+            for i in 1..labels.len() {
+                if labels[i].4 < labels[i - 1].4 + label_gap {
+                    labels[i].4 = labels[i - 1].4 + label_gap;
                 }
             }
         }
