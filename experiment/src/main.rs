@@ -1,5 +1,7 @@
 use perf_event::events::Hardware;
 use perf_event::{Builder, Counter};
+use plotters::prelude::*;
+use plotters::series::LineSeries;
 use std::fs::File;
 use std::hint::black_box;
 use std::io::{BufWriter, Write};
@@ -88,15 +90,6 @@ fn write_svg(
     sizes_data: &[(u64, Vec<(u64, f64)>)],
     max_iter: u64,
 ) -> std::io::Result<()> {
-    let width = 1000.0;
-    let height = 700.0;
-    let margin_left = 80.0;
-    let margin_right = 160.0;
-    let margin_top = 60.0;
-    let margin_bottom = 80.0;
-    let plot_width = width - margin_left - margin_right;
-    let plot_height = height - margin_top - margin_bottom;
-
     let mut y_max = 0.0;
     for (_, series) in sizes_data {
         for &(_, y) in series {
@@ -110,186 +103,96 @@ fn write_svg(
     } else {
         y_max *= 1.05;
     }
-    let y_min = 0.0;
+    let root = SVGBackend::new(path, (1000, 700)).into_drawing_area();
+    root.fill(&WHITE).map_err(std::io::Error::other)?;
+    let max_log2 = (max_iter as f64).log2();
+    let x_max = max_log2 + 0.7;
+    let mut chart = ChartBuilder::on(&root)
+        .margin(10)
+        .x_label_area_size(45)
+        .y_label_area_size(70)
+        .build_cartesian_2d(0f64..x_max, 0f64..y_max)
+        .map_err(std::io::Error::other)?;
+    chart
+        .configure_mesh()
+        .x_desc("Iterations (log2 scale)")
+        .y_desc("branch_misses_per_value")
+        .x_labels(max_log2.ceil() as usize + 1)
+        .x_label_formatter(&|x| format!("{}", (2f64).powf(*x).round() as u64))
+        .disable_y_mesh()
+        .x_max_light_lines(0)
+        .draw()
+        .map_err(std::io::Error::other)?;
 
-    let log_min = (1.0f64).log10();
-    let log_max = (max_iter as f64).log10();
-
-    let map_x = |iter: u64| -> f64 {
-        let lx = (iter as f64).log10();
-        margin_left + (lx - log_min) / (log_max - log_min) * plot_width
-    };
-    let map_y =
-        |value: f64| -> f64 { margin_top + (y_max - value) / (y_max - y_min) * plot_height };
-
-    let mut out = BufWriter::new(File::create(path)?);
-    writeln!(
-        out,
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\">",
-        width, height
-    )?;
-    writeln!(out, "<rect width=\"100%\" height=\"100%\" fill=\"white\"/>")?;
-
-    // Axes
-    let x0 = margin_left;
-    let y0 = margin_top + plot_height;
-    writeln!(
-        out,
-        "<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"#333\" stroke-width=\"1\"/>",
-        x0,
-        y0,
-        margin_left + plot_width,
-        y0
-    )?;
-    writeln!(
-        out,
-        "<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"#333\" stroke-width=\"1\"/>",
-        x0, y0, x0, margin_top
-    )?;
-
-    // X ticks (powers of two).
-    let x_ticks = [1u64, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024];
-    for &tick in &x_ticks {
-        let x = map_x(tick);
-        writeln!(
-            out,
-            "<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"#333\"/>",
-            x,
-            y0,
-            x,
-            y0 + 6.0
-        )?;
-        writeln!(
-            out,
-            "<text x=\"{}\" y=\"{}\" font-size=\"12\" text-anchor=\"middle\" fill=\"#333\">{}</text>",
-            x,
-            y0 + 22.0,
-            tick
-        )?;
-    }
-
-    // Y ticks.
-    let y_ticks = 5;
-    for i in 0..=y_ticks {
-        let v = y_min + (y_max - y_min) * (i as f64) / (y_ticks as f64);
-        let y = map_y(v);
-        writeln!(
-            out,
-            "<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"#ddd\"/>",
-            x0,
-            y,
-            margin_left + plot_width,
-            y
-        )?;
-        writeln!(
-            out,
-            "<text x=\"{}\" y=\"{}\" font-size=\"12\" text-anchor=\"end\" fill=\"#333\">{:.3}</text>",
-            x0 - 8.0,
-            y + 4.0,
-            v
-        )?;
-    }
-
-    // Axis labels.
-    writeln!(
-        out,
-        "<text x=\"{}\" y=\"{}\" font-size=\"14\" text-anchor=\"middle\" fill=\"#333\">Iterations (log10 scale)</text>",
-        margin_left + plot_width / 2.0,
-        height - 20.0
-    )?;
-    writeln!(
-        out,
-        "<text x=\"{}\" y=\"{}\" font-size=\"14\" text-anchor=\"middle\" fill=\"#333\" transform=\"rotate(-90 {} {})\">branch_misses_per_value</text>",
-        20.0,
-        margin_top + plot_height / 2.0,
-        20.0,
-        margin_top + plot_height / 2.0
-    )?;
-
-    let colors = [
-        "#1b9e77", "#d95f02", "#7570b3", "#e7298a", "#66a61e", "#e6ab02", "#a6761d", "#666666",
-        "#1f78b4", "#b2df8a", "#fb9a99",
-    ];
-
-    // Lines + right-side labels.
-    let label_gap = 14.0;
-    let label_min_y = margin_top + 4.0;
-    let label_max_y = margin_top + plot_height - 4.0;
-    let label_line_x = margin_left + plot_width + 6.0;
-    let label_text_x = label_line_x + 6.0;
-    let mut labels: Vec<(usize, u64, f64, f64, f64)> = Vec::new();
+    let mut labels: Vec<(u64, f64, PaletteColor<Palette99>)> = Vec::new();
     for (idx, (size, series)) in sizes_data.iter().enumerate() {
-        let color = colors[idx % colors.len()];
-        let mut path = String::new();
-        for (j, &(iter, value)) in series.iter().enumerate() {
-            let x = map_x(iter);
-            let y = map_y(value);
-            if j == 0 {
-                path.push_str(&format!("M{:.2},{:.2}", x, y));
-            } else {
-                path.push_str(&format!(" L{:.2},{:.2}", x, y));
-            }
-        }
-        writeln!(
-            out,
-            "<path d=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"1.5\"/>",
-            path, color
-        )?;
+        let color = Palette99::pick(idx);
+        let data = series
+            .iter()
+            .map(|(iter, value)| ((*(iter) as f64).log2(), *value));
+        chart
+            .draw_series(LineSeries::new(data, &color))
+            .map_err(std::io::Error::other)?
+            .label(format!("size {}", size));
         if let Some(&(last_iter, last_value)) = series.last() {
-            let x_end = map_x(last_iter);
-            let y_end = map_y(last_value);
-            labels.push((idx, *size, x_end, y_end, y_end));
+            let _ = last_iter;
+            labels.push((*size, last_value, color));
         }
     }
 
-    labels.sort_by(|a, b| a.3.partial_cmp(&b.3).unwrap_or(std::cmp::Ordering::Equal));
     if !labels.is_empty() {
-        for i in 1..labels.len() {
-            if labels[i].4 < labels[i - 1].4 + label_gap {
-                labels[i].4 = labels[i - 1].4 + label_gap;
+        labels.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+        let plot_height = chart.plotting_area().dim_in_pixel().1 as f64;
+        let gap_px = 18.0;
+        let gap_data = if plot_height > 0.0 {
+            gap_px / plot_height * y_max
+        } else {
+            0.0
+        };
+        let range = y_max;
+        let required = gap_data * (labels.len().saturating_sub(1) as f64);
+        if range > 0.0 && required > range {
+            let step = range / (labels.len().saturating_sub(1) as f64).max(1.0);
+            for (i, label) in labels.iter_mut().enumerate() {
+                label.1 = step * (i as f64);
             }
-        }
-        if let Some(last) = labels.last_mut()
-            && last.4 > label_max_y
-        {
-            last.4 = label_max_y;
-            for i in (0..labels.len() - 1).rev() {
-                if labels[i].4 > labels[i + 1].4 - label_gap {
-                    labels[i].4 = labels[i + 1].4 - label_gap;
-                }
-            }
-        }
-        if let Some(first) = labels.first_mut()
-            && first.4 < label_min_y
-        {
-            first.4 = label_min_y;
+        } else {
             for i in 1..labels.len() {
-                if labels[i].4 < labels[i - 1].4 + label_gap {
-                    labels[i].4 = labels[i - 1].4 + label_gap;
+                if labels[i].1 < labels[i - 1].1 + gap_data {
+                    labels[i].1 = labels[i - 1].1 + gap_data;
+                }
+            }
+            if labels.last().unwrap().1 > y_max {
+                let last_idx = labels.len() - 1;
+                labels[last_idx].1 = y_max;
+                for i in (0..last_idx).rev() {
+                    if labels[i].1 > labels[i + 1].1 - gap_data {
+                        labels[i].1 = labels[i + 1].1 - gap_data;
+                    }
+                }
+            }
+            if labels.first().unwrap().1 < 0.0 {
+                labels[0].1 = 0.0;
+                for i in 1..labels.len() {
+                    if labels[i].1 < labels[i - 1].1 + gap_data {
+                        labels[i].1 = labels[i - 1].1 + gap_data;
+                    }
                 }
             }
         }
     }
 
-    for (idx, size, x_end, y_end, y_label) in labels {
-        let color = colors[idx % colors.len()];
-        let _ = (x_end, y_end);
-        writeln!(
-            out,
-            "<circle cx=\"{}\" cy=\"{}\" r=\"2.5\" fill=\"{}\"/>",
-            label_line_x, y_label, color
-        )?;
-        writeln!(
-            out,
-            "<text x=\"{}\" y=\"{}\" font-size=\"12\" fill=\"{}\">size {}</text>",
-            label_text_x,
-            y_label + 4.0,
-            color,
-            size
-        )?;
+    for (size, label_y, color) in labels {
+        let label_x = max_log2 + 0.15;
+        chart
+            .draw_series(std::iter::once(Text::new(
+                format!("size {}", size),
+                (label_x, label_y),
+                ("sans-serif", 12).into_font().color(&color),
+            )))
+            .map_err(std::io::Error::other)?;
     }
 
-    writeln!(out, "</svg>")?;
     Ok(())
 }
 

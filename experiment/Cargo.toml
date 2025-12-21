@@ -6,4 +6,5 @@ edition = "2024"
 [dependencies]
 bpu_trasher = { path="../" }
 perf-event = "0.4"
+plotters = { version = "0.3", default-features = false, features = ["svg_backend", "line_series"] }
 rand = "0.8"
